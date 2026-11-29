@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { formatCents } from "./money";
 
 type Transaction = { id: number; date: string; description: string; amountCents: number };
@@ -23,10 +23,19 @@ export function App() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [message, setMessage] = useState<Message | null>(null);
 
+  const latestLoad = useRef(0);
+
   const showError = (e: unknown) => setMessage({ text: e instanceof Error ? e.message : String(e), error: true });
 
+  // Only the newest list request sets the table, so an older one resolving late can't overwrite it.
+  async function loadTransactions() {
+    const ticket = ++latestLoad.current;
+    const rows = await fetchTransactions();
+    if (ticket === latestLoad.current) setTransactions(rows);
+  }
+
   useEffect(() => {
-    fetchTransactions().then(setTransactions, showError);
+    loadTransactions().catch(showError);
   }, []);
 
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
@@ -41,7 +50,7 @@ export function App() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? `Import failed (HTTP ${res.status}).`);
       setMessage({ text: importMessage(data), error: false });
-      setTransactions(await fetchTransactions());
+      await loadTransactions();
     } catch (err) {
       showError(err);
     }

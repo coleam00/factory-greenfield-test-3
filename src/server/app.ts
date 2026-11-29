@@ -9,11 +9,18 @@ export function createApp(db: Database): Hono {
   app.get("/health", (c) => c.text("ok"));
   app.get("/api/events/count", (c) => c.json(countEvents(db)));
 
-  // One uploaded bank CSV (multipart field `file`). A malformed file saves nothing and names the bad line.
+  // One uploaded bank CSV (multipart field `file`). A malformed file saves nothing and names the bad line;
+  // a file that is not UTF-8 is refused rather than stored garbled.
   app.post("/api/imports", async (c) => {
     const file = (await c.req.parseBody()).file;
     if (!(file instanceof File)) return c.json({ error: "Choose a CSV file to import." }, 400);
-    const parsed = parseBankCsv(await file.text());
+    let text: string;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+    } catch {
+      return c.json({ error: `${file.name} is not UTF-8 text. Save it as a UTF-8 CSV and import it again.` }, 400);
+    }
+    const parsed = parseBankCsv(text);
     if (!parsed.ok) return c.json({ error: parsed.error, line: parsed.line }, 400);
     const result = importTransactions(db, file.name, parsed.rows);
     return c.json({ ...result, fileName: file.name, total: parsed.rows.length });
